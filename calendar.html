@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Market Hours Calendar</title>
+  <style>
+    body {
+      font-family: -apple-system, system-ui, sans-serif;
+      background: #0f172a;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 40px;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    .subtitle { color: #94a3b8; font-size: 13px; margin: 0 0 24px; }
+
+    nav {
+      margin-bottom: 24px;
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid #334155;
+    }
+    nav a {
+      padding: 10px 18px;
+      color: #94a3b8;
+      text-decoration: none;
+      font-size: 14px;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+    }
+    nav a:hover { color: #f1f5f9; }
+    nav a.active { color: #f1f5f9; border-color: #22c55e; }
+
+    .calendar {
+      background: #1e293b;
+      border-radius: 8px;
+      padding: 20px;
+      position: relative;
+    }
+
+    .axis-row {
+      display: flex;
+      margin-bottom: 12px;
+      height: 18px;
+    }
+    .axis-spacer { width: 220px; flex-shrink: 0; }
+    .axis {
+      flex: 1;
+      position: relative;
+    }
+    .axis .tick {
+      position: absolute;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: #64748b;
+    }
+    .axis .grid {
+      position: absolute;
+      top: 18px;
+      width: 1px;
+      height: calc(100vh);
+      background: #334155;
+      opacity: 0.3;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      height: 36px;
+      margin-bottom: 4px;
+    }
+    .market-name {
+      width: 220px;
+      flex-shrink: 0;
+      padding-right: 16px;
+      font-size: 13px;
+      color: #cbd5e1;
+      line-height: 1.3;
+    }
+    .market-name .tz {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+    .timeline {
+      flex: 1;
+      position: relative;
+      height: 28px;
+      background: #0f172a;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .bar {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      border-radius: 3px;
+      opacity: 0.9;
+    }
+    .closed {
+      width: 100%;
+      text-align: center;
+      line-height: 28px;
+      color: #475569;
+      font-size: 11px;
+      font-style: italic;
+    }
+
+    .now-overlay {
+      position: absolute;
+      top: 50px;
+      left: 240px;
+      right: 20px;
+      pointer-events: none;
+    }
+    .now-line {
+      position: absolute;
+      top: 0;
+      width: 2px;
+      background: #ef4444;
+      box-shadow: 0 0 8px rgba(239,68,68,0.6);
+    }
+    .now-line::before {
+      content: '';
+      position: absolute;
+      top: -4px;
+      left: -4px;
+      width: 10px; height: 10px;
+      background: #ef4444;
+      border-radius: 50%;
+    }
+    .now-line .label {
+      position: absolute;
+      top: -18px;
+      left: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #ef4444;
+      white-space: nowrap;
+    }
+
+    .controls-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 18px;
+      padding: 14px 18px;
+      background: #1e293b;
+      border-radius: 8px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .pill .led {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #64748b;
+    }
+    .pill.online .led { background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,0.6); animation: pulse 1.5s infinite; }
+    .pill.stopped .led { background: #ef4444; }
+    .pill.unknown .led { background: #f59e0b; }
+    .meta { color: #64748b; font-size: 12px; }
+    button.action {
+      background: #22c55e;
+      color: #0f172a;
+      border: none;
+      padding: 8px 18px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button.action.stop { background: #ef4444; color: #fff; }
+    button.action:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.action:hover:not(:disabled) { opacity: 0.9; }
+
+    .legend {
+      margin-top: 20px;
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #94a3b8; }
+    .legend-item .swatch { width: 12px; height: 12px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="dashboard.html">Prices</a>
+    <a href="markets.html">Markets</a>
+    <a href="calendar.html" class="active">Calendar</a>
+  </nav>
+
+  <h1>Market Hours Today</h1>
+  <p class="subtitle">
+    Times shown in your local timezone (<span id="tz"></span>) ·
+    Now: <span id="now"></span>
+  </p>
+
+  <div class="controls-bar">
+    <span class="pill unknown" id="statusPill"><span class="led"></span><span id="statusText">Checking...</span></span>
+    <span class="meta" id="statusMeta"></span>
+    <span style="flex:1"></span>
+    <button class="action" id="actionBtn" disabled>...</button>
+  </div>
+
+  <div class="calendar">
+    <div class="axis-row">
+      <div class="axis-spacer"></div>
+      <div class="axis" id="axis"></div>
+    </div>
+    <div id="rows"></div>
+    <div class="now-overlay" id="overlay">
+      <div class="now-line" id="nowLine"><span class="label" id="nowLabel">Now</span></div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><span class="swatch" style="background:#22c55e"></span>Americas</div>
+    <div class="legend-item"><span class="swatch" style="background:#3b82f6"></span>Europe</div>
+    <div class="legend-item"><span class="swatch" style="background:#14b8a6"></span>Middle East / Africa</div>
+    <div class="legend-item"><span class="swatch" style="background:#a855f7"></span>Asia / Pacific</div>
+    <div class="legend-item"><span class="swatch" style="background:#0ea5e9"></span>Forex</div>
+    <div class="legend-item"><span class="swatch" style="background:#f59e0b"></span>Crypto</div>
+  </div>
+
+  <script>
+    const MARKETS = [
+      // Americas (green)
+      { name: 'NYSE / NASDAQ',         timezone: 'America/New_York',    sessions: [['09:30', '16:00']],                     days: [1,2,3,4,5],     color: '#22c55e' },
+      { name: 'Toronto (TSX)',         timezone: 'America/Toronto',     sessions: [['09:30', '16:00']],                     days: [1,2,3,4,5],     color: '#22c55e' },
+      { name: 'B3 (Sao Paulo)',        timezone: 'America/Sao_Paulo',   sessions: [['10:00', '17:00']],                     days: [1,2,3,4,5],     color: '#22c55e' },
+      { name: 'BMV (Mexico)',          timezone: 'America/Mexico_City', sessions: [['08:30', '15:00']],                     days: [1,2,3,4,5],     color: '#22c55e' },
+
+      // Europe (blue)
+      { name: 'London (LSE)',          timezone: 'Europe/London',       sessions: [['08:00', '16:30']],                     days: [1,2,3,4,5],     color: '#3b82f6' },
+      { name: 'Frankfurt (XETRA)',     timezone: 'Europe/Berlin',       sessions: [['09:00', '17:30']],                     days: [1,2,3,4,5],     color: '#3b82f6' },
+      { name: 'Euronext Paris',        timezone: 'Europe/Paris',        sessions: [['09:00', '17:30']],                     days: [1,2,3,4,5],     color: '#3b82f6' },
+      { name: 'SIX (Switzerland)',     timezone: 'Europe/Zurich',       sessions: [['09:00', '17:30']],                     days: [1,2,3,4,5],     color: '#3b82f6' },
+      { name: 'Borsa Italiana (Milan)',timezone: 'Europe/Rome',         sessions: [['09:00', '17:30']],                     days: [1,2,3,4,5],     color: '#3b82f6' },
+      { name: 'BME (Madrid)',          timezone: 'Europe/Madrid',       sessions: [['09:00', '17:30']],                     days: [1,2,3,4,5],     color: '#3b82f6' },
+      { name: 'Moscow (MOEX)',         timezone: 'Europe/Moscow',       sessions: [['09:50', '18:50']],                     days: [1,2,3,4,5],     color: '#3b82f6' },
+
+      // Middle East / Africa (teal)
+      { name: 'Tadawul (Saudi)',       timezone: 'Asia/Riyadh',         sessions: [['10:00', '15:00']],                     days: [0,1,2,3,4],     color: '#14b8a6' },
+      { name: 'Tel Aviv (TASE)',       timezone: 'Asia/Jerusalem',      sessions: [['09:45', '17:14']],                     days: [0,1,2,3,4],     color: '#14b8a6' },
+      { name: 'Johannesburg (JSE)',    timezone: 'Africa/Johannesburg', sessions: [['09:00', '17:00']],                     days: [1,2,3,4,5],     color: '#14b8a6' },
+
+      // Asia / Pacific (purple)
+      { name: 'NSE / BSE (India)',     timezone: 'Asia/Kolkata',        sessions: [['09:15', '15:30']],                     days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'Singapore (SGX)',       timezone: 'Asia/Singapore',      sessions: [['09:00', '12:00'], ['13:00', '17:00']], days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'Hong Kong (HKEX)',      timezone: 'Asia/Hong_Kong',      sessions: [['09:30', '12:00'], ['13:00', '16:00']], days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'Shanghai (SSE)',        timezone: 'Asia/Shanghai',       sessions: [['09:30', '11:30'], ['13:00', '15:00']], days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'Shenzhen (SZSE)',       timezone: 'Asia/Shanghai',       sessions: [['09:30', '11:30'], ['13:00', '15:00']], days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'Taiwan (TWSE)',         timezone: 'Asia/Taipei',         sessions: [['09:00', '13:30']],                     days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'Korea (KRX)',           timezone: 'Asia/Seoul',          sessions: [['09:00', '15:30']],                     days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'Tokyo (TSE)',           timezone: 'Asia/Tokyo',          sessions: [['09:00', '11:30'], ['12:30', '15:00']], days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'Sydney (ASX)',          timezone: 'Australia/Sydney',    sessions: [['10:00', '16:00']],                     days: [1,2,3,4,5],     color: '#a855f7' },
+      { name: 'New Zealand (NZX)',     timezone: 'Pacific/Auckland',    sessions: [['10:00', '16:45']],                     days: [1,2,3,4,5],     color: '#a855f7' },
+
+      // 24-hour markets
+      { name: 'Forex',                 timezone: 'UTC',                 sessions: [['00:00', '24:00']],                     days: [1,2,3,4,5],     color: '#0ea5e9' },
+      { name: 'Crypto (24/7)',         timezone: 'UTC',                 sessions: [['00:00', '24:00']],                     days: [0,1,2,3,4,5,6], color: '#f59e0b' }
+    ];
+
+    const DAY_MS = 86400000;
+
+    function getDowInTz(date, tz) {
+      const map = { Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6 };
+      return map[new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(date)];
+    }
+    function getYmdInTz(date, tz) {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit' })
+        .format(date).split('-').map(Number);
+    }
+    function getTzOffset(utcMs, tz) {
+      const d = new Date(utcMs);
+      const opts = { hour12: false, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit' };
+      const parse = (s) => {
+        const [dp, tp] = s.split(', ');
+        const [mo, da, yr] = dp.split('/').map(Number);
+        const [hh, mm, ss] = tp.split(':').map(Number);
+        return Date.UTC(yr, mo-1, da, hh, mm, ss);
+      };
+      return parse(d.toLocaleString('en-US', { ...opts, timeZone: tz })) -
+             parse(d.toLocaleString('en-US', { ...opts, timeZone: 'UTC' }));
+    }
+    function utcFromWall(y, m, d, h, min, tz) {
+      const guess = Date.UTC(y, m, d, h, min);
+      return guess - getTzOffset(guess, tz);
+    }
+
+    function getBars(market) {
+      const now = new Date();
+      const todayMid = new Date(now); todayMid.setHours(0,0,0,0);
+      const tomMid = new Date(todayMid.getTime() + DAY_MS);
+      const bars = [];
+
+      for (let off = -1; off <= 1; off++) {
+        const probe = new Date(todayMid.getTime() + off * DAY_MS + 12 * 3600 * 1000);
+        const dow = getDowInTz(probe, market.timezone);
+        if (!market.days.includes(dow)) continue;
+
+        const [y, m, d] = getYmdInTz(probe, market.timezone);
+        for (const [oStr, cStr] of market.sessions) {
+          const [oh, om] = oStr.split(':').map(Number);
+          const [ch, cm] = cStr.split(':').map(Number);
+          const openUtc  = utcFromWall(y, m-1, d, oh, om, market.timezone);
+          const closeUtc = ch === 24
+            ? utcFromWall(y, m-1, d+1, 0, 0, market.timezone)
+            : utcFromWall(y, m-1, d, ch, cm, market.timezone);
+
+          const start = Math.max(openUtc, todayMid.getTime());
+          const end = Math.min(closeUtc, tomMid.getTime());
+          if (start < end) {
+            bars.push({
+              startMin: (start - todayMid.getTime()) / 60000,
+              endMin:   (end   - todayMid.getTime()) / 60000
+            });
+          }
+        }
+      }
+      return bars;
+    }
+
+    const pct = (min) => (min / 1440 * 100).toFixed(3) + '%';
+    const fmtTime = (min) => {
+      const h = Math.floor(min / 60);
+      const m = Math.floor(min % 60);
+      return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+    };
+
+    function render() {
+      const now = new Date();
+      const todayMid = new Date(now); todayMid.setHours(0,0,0,0);
+      const nowMin = (now - todayMid) / 60000;
+
+      // Axis
+      const axis = document.getElementById('axis');
+      let axisHtml = '';
+      for (let h = 0; h <= 24; h += 3) {
+        axisHtml += `<div class="tick" style="left:${pct(h*60)}">${String(h).padStart(2,'0')}:00</div>`;
+      }
+      axis.innerHTML = axisHtml;
+
+      // Rows
+      const rowsEl = document.getElementById('rows');
+      rowsEl.innerHTML = MARKETS.map(market => {
+        const bars = getBars(market);
+        const tzShort = market.timezone === 'UTC' ? 'UTC' : market.timezone.split('/').pop().replace(/_/g, ' ');
+        const barsHtml = bars.length === 0
+          ? `<div class="closed">Closed today</div>`
+          : bars.map(b =>
+              `<div class="bar" style="left:${pct(b.startMin)};width:${pct(b.endMin-b.startMin)};background:${market.color}" title="${fmtTime(b.startMin)} – ${fmtTime(b.endMin)}"></div>`
+            ).join('');
+        return `
+          <div class="row">
+            <div class="market-name">
+              ${market.name}
+              <div class="tz">${tzShort}</div>
+            </div>
+            <div class="timeline">${barsHtml}</div>
+          </div>
+        `;
+      }).join('');
+
+      // Now line position + height
+      const overlay = document.getElementById('overlay');
+      const rowCount = MARKETS.length;
+      const rowHeight = 36 + 4; // row + margin
+      overlay.style.height = (rowCount * rowHeight) + 'px';
+
+      const nowLine = document.getElementById('nowLine');
+      nowLine.style.left = pct(nowMin);
+      nowLine.style.height = (rowCount * rowHeight) + 'px';
+      document.getElementById('nowLabel').textContent =
+        'Now ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      // Header
+      document.getElementById('tz').textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      document.getElementById('now').textContent = now.toLocaleString();
+    }
+
+    render();
+    setInterval(render, 60 * 1000);
+
+    // ---------- Script start/stop control ----------
+    const statusPill = document.getElementById('statusPill');
+    const statusText = document.getElementById('statusText');
+    const statusMeta = document.getElementById('statusMeta');
+    const actionBtn  = document.getElementById('actionBtn');
+
+    function fmtUptime(ms) {
+      if (!ms) return '';
+      const s = Math.floor(ms / 1000);
+      const d = Math.floor(s / 86400);
+      const h = Math.floor((s % 86400) / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      if (d) return `${d}d ${h}h`;
+      if (h) return `${h}h ${m}m`;
+      return `${m}m`;
+    }
+
+    async function refreshStatus() {
+      try {
+        const r = await fetch('/api/status');
+        const data = await r.json();
+
+        if (data.status === 'online') {
+          statusPill.className = 'pill online';
+          statusText.textContent = 'Script running';
+          statusMeta.textContent = `Uptime ${fmtUptime(Date.now() - data.uptime)} · ${data.restarts} restarts · ${(data.memory/1024/1024).toFixed(1)} MB`;
+          actionBtn.textContent = 'Stop';
+          actionBtn.className = 'action stop';
+          actionBtn.disabled = false;
+          actionBtn.dataset.action = 'stop';
+        } else if (data.status === 'stopped') {
+          statusPill.className = 'pill stopped';
+          statusText.textContent = 'Script stopped';
+          statusMeta.textContent = '';
+          actionBtn.textContent = 'Start';
+          actionBtn.className = 'action';
+          actionBtn.disabled = false;
+          actionBtn.dataset.action = 'start';
+        } else if (data.status === 'not_found') {
+          statusPill.className = 'pill unknown';
+          statusText.textContent = 'Not registered with PM2';
+          statusMeta.textContent = 'Run: pm2 start index.js --name twelve-data';
+          actionBtn.disabled = true;
+        } else {
+          statusPill.className = 'pill unknown';
+          statusText.textContent = data.status || 'unknown';
+          actionBtn.disabled = true;
+        }
+      } catch (e) {
+        statusPill.className = 'pill unknown';
+        statusText.textContent = 'API server unreachable';
+        statusMeta.textContent = 'Did you start server.js?';
+        actionBtn.disabled = true;
+      }
+    }
+
+    actionBtn.addEventListener('click', async () => {
+      const action = actionBtn.dataset.action;
+      if (!action) return;
+      actionBtn.disabled = true;
+      actionBtn.textContent = action === 'stop' ? 'Stopping...' : 'Starting...';
+      try {
+        const r = await fetch(`/api/${action}`, { method: 'POST' });
+        if (!r.ok) {
+          const e = await r.json().catch(() => ({}));
+          alert('Failed: ' + (e.error || r.statusText));
+        }
+      } catch (e) {
+        alert('Failed: ' + e.message);
+      }
+      setTimeout(refreshStatus, 800);
+    });
+
+    refreshStatus();
+    setInterval(refreshStatus, 5000);
+  </script>
+</body>
+</html>

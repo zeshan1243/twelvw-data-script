@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Markets</title>
+  <style>
+    body {
+      font-family: -apple-system, system-ui, sans-serif;
+      background: #0f172a;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 40px;
+    }
+    h1 { margin: 0 0 24px; font-size: 24px; }
+    nav {
+      margin-bottom: 24px;
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid #334155;
+    }
+    nav a {
+      padding: 10px 18px;
+      color: #94a3b8;
+      text-decoration: none;
+      font-size: 14px;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+    }
+    nav a:hover { color: #f1f5f9; }
+    nav a.active { color: #f1f5f9; border-color: #22c55e; }
+
+    .status {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 20px;
+    }
+    .status .dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      margin-right: 6px;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse { 50% { opacity: 0.4; } }
+
+    .controls { margin-bottom: 16px; display: flex; gap: 12px; align-items: center; }
+    .controls input {
+      background: #1e293b;
+      color: #f1f5f9;
+      border: 1px solid #334155;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 14px;
+      min-width: 240px;
+    }
+    .controls select {
+      background: #1e293b;
+      color: #f1f5f9;
+      border: 1px solid #334155;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+
+    table {
+      width: 100%;
+      max-width: 1100px;
+      border-collapse: collapse;
+      background: #1e293b;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    th, td {
+      padding: 12px 16px;
+      text-align: left;
+      border-bottom: 1px solid #334155;
+      font-size: 14px;
+    }
+    th {
+      background: #0f172a;
+      font-size: 12px;
+      text-transform: uppercase;
+      color: #94a3b8;
+      letter-spacing: 0.5px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge.open  { background: rgba(34,197,94,0.15);  color: #22c55e; }
+    .badge.closed { background: rgba(239,68,68,0.15); color: #ef4444; }
+    td.mono { font-family: 'SF Mono', Monaco, monospace; color: #cbd5e1; }
+    td.muted { color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="dashboard.html">Prices</a>
+    <a href="markets.html" class="active">Markets</a>
+    <a href="calendar.html">Calendar</a>
+  </nav>
+
+  <h1>Market Status</h1>
+  <div class="status"><span class="dot"></span><span id="status">Connecting...</span></div>
+
+  <div class="controls">
+    <input id="search" placeholder="Search by name, code, or country..." />
+    <select id="filter">
+      <option value="all">All markets</option>
+      <option value="open">Open only</option>
+      <option value="closed">Closed only</option>
+    </select>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Market</th>
+        <th>Code</th>
+        <th>Country</th>
+        <th>Status</th>
+        <th>Time to Open</th>
+        <th>Time to Close</th>
+        <th>Updated</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <script type="module">
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+    const SUPABASE_URL = 'https://edzaoluagmynhmntamtx.supabase.co';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVkemFvbHVhZ215bmhtbnRhbXR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgwNTIwOTUsImV4cCI6MjA5MzYyODA5NX0.AEQfVR6vMIsEnzYliDmJ3D02Tqf3OhhEEUeGyKpuRPk';
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const rowsEl = document.getElementById('rows');
+    const statusEl = document.getElementById('status');
+    const searchEl = document.getElementById('search');
+    const filterEl = document.getElementById('filter');
+    const cache = new Map();
+
+    function render() {
+      const q = searchEl.value.trim().toLowerCase();
+      const f = filterEl.value;
+      const all = [...cache.values()];
+
+      const filtered = all.filter(m => {
+        if (f === 'open' && !m.is_market_open) return false;
+        if (f === 'closed' && m.is_market_open) return false;
+        if (q) {
+          const hay = `${m.name} ${m.code} ${m.country ?? ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }).sort((a, b) => {
+        const byCountry = (a.country || '').localeCompare(b.country || '');
+        if (byCountry !== 0) return byCountry;
+        return (a.name || '').localeCompare(b.name || '');
+      });
+
+      if (filtered.length === 0) {
+        rowsEl.innerHTML = `<tr><td colspan="7" class="muted">No markets match.</td></tr>`;
+        return;
+      }
+
+      rowsEl.innerHTML = filtered.map(m => `
+        <tr>
+          <td>${m.name ?? '-'}</td>
+          <td class="mono">${m.code ?? '-'}</td>
+          <td>${m.country ?? '-'}</td>
+          <td><span class="badge ${m.is_market_open ? 'open' : 'closed'}">
+            ${m.is_market_open ? 'OPEN' : 'CLOSED'}
+          </span></td>
+          <td class="mono">${m.time_to_open ?? '-'}</td>
+          <td class="mono">${m.time_to_close ?? '-'}</td>
+          <td class="muted">${m.updated_at ? new Date(m.updated_at).toLocaleTimeString() : '-'}</td>
+        </tr>
+      `).join('');
+    }
+
+    const { data, error } = await supabase.from('markets').select('*');
+    if (error) {
+      statusEl.textContent = 'Error: ' + error.message;
+    } else {
+      data.forEach(m => cache.set(m.code, m));
+      render();
+      statusEl.textContent = `Live — ${cache.size} markets tracked`;
+    }
+
+    supabase
+      .channel('markets_changes')
+      .on('postgres_changes',
+          { event: '*', schema: 'public', table: 'markets' },
+          payload => {
+            if (payload.eventType === 'DELETE') {
+              cache.delete(payload.old.code);
+            } else {
+              cache.set(payload.new.code, payload.new);
+            }
+            render();
+          })
+      .subscribe();
+
+    searchEl.addEventListener('input', render);
+    filterEl.addEventListener('change', render);
+  </script>
+</body>
+</html>
